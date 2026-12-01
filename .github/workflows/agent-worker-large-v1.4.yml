@@ -18,6 +18,9 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/wx5223/agent-worker-large
+  # Immutable AMD64 image from successful run 46627566546, job 142577106258.
+  # v1.4 recovery: never rebuild or overwrite this image.
+  AMD64_DIGEST: sha256:5728ee505b1de6a6835fc8436cdb0a0e66d2609edd3e22890480830bc2fd8a04
 
 jobs:
   build:
@@ -25,8 +28,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: amd64
-            runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
@@ -74,6 +75,16 @@ jobs:
           docker buildx imagetools create \
             -t "$IMAGE:v1.4" \
             -t "$IMAGE:latest" \
-            "$IMAGE:$BUILD_TAG-amd64" \
+            "$IMAGE@$AMD64_DIGEST" \
             "$IMAGE:$BUILD_TAG-arm64"
           docker buildx imagetools inspect "$IMAGE:v1.4"
+          docker buildx imagetools inspect --raw "$IMAGE:v1.4" > /tmp/manifest.json
+          python3 - <<'PY'
+          import json, os
+          with open('/tmp/manifest.json') as f:
+              manifests = json.load(f)['manifests']
+          images = {(m['platform']['os'], m['platform']['architecture']): m['digest'] for m in manifests}
+          assert set(images) == {('linux', 'amd64'), ('linux', 'arm64')}, images
+          assert images[('linux', 'amd64')] == os.environ['AMD64_DIGEST'], images
+          print('Verified original AMD64 digest and new ARM64 manifest:', images)
+          PY

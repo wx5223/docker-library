@@ -607,6 +607,16 @@ RUN /opt/conda/bin/python -m pip install --no-cache-dir \
     -c /tmp/agent-worker-constraints.txt \
     pyjpegls imagecodecs
 
+# ARM64 Conda python-zlib-ng 1.0.0 reported version 0.0.0 to pip.
+# Install the upstream CPython 3.11 ARM64 wheel, not the C library.
+# Keep the already-validated AMD64 dependency stack unchanged.
+ARG TARGETARCH
+RUN if [ "$TARGETARCH" = "arm64" ]; then \
+        /opt/conda/bin/python -m pip install --no-cache-dir \
+            --only-binary=:all: -c /tmp/agent-worker-constraints.txt "zlib-ng==1.0.0" && \
+        /opt/conda/bin/python -c "import tempfile, pathlib; from importlib.metadata import version; from xopen import xopen; from zlib_ng import zlib_ng; assert version('zlib-ng') == '1.0.0'; data=b'FASTQ compression smoke test'; assert zlib_ng.decompress(zlib_ng.compress(data)) == data; tmp=tempfile.TemporaryDirectory(); p=pathlib.Path(tmp.name)/'test.fastq.gz'; f=xopen(str(p),'wb'); f.write(data); f.close(); f=xopen(str(p),'rb'); assert f.read()==data; f.close(); tmp.cleanup(); print('ARM64 xopen/zlib-ng compression OK')"; \
+    fi
+
 RUN snakemake --version && \
     /opt/conda/bin/python -m pip check && \
     /opt/conda/bin/python -c "import numpy, pandas, scipy, cyvcf2, pysam, scanpy, umap, ml_dtypes, pydeseq2, scrublet, harmonypy, pingouin, imagecodecs; assert numpy.__version__ == '1.26.4'; print('NumPy and bioinformatics ABI checks OK')"
