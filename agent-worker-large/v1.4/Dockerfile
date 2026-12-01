@@ -315,7 +315,9 @@ RUN micromamba install -y -n base \
     # --------------------------------------------------------
     # Workflow / reproducibility
     # --------------------------------------------------------
-    snakemake-minimal \
+    snakemake-minimal=9.27.2 \
+    snakemake-interface-common=1.23.0 \
+    packaging=25.0 \
     nextflow \
     boto3 \
     \
@@ -407,6 +409,9 @@ RUN micromamba install -y -n base \
     numpy=1.26.4 \
     "umap-learn<0.6" \
     "ml_dtypes<0.6" \
+    snakemake-minimal=9.27.2 \
+    snakemake-interface-common=1.23.0 \
+    packaging=25.0 \
     \
     # --------------------------------------------------------
     # Classical machine learning
@@ -499,12 +504,14 @@ RUN printf '%s\n' \
     'pingouin==0.5.5' \
     'pyjpegls==1.4.0' \
     'imagecodecs==2024.6.1' \
-    'packaging>=26.1,<27' \
+    'packaging==25.0' \
+    'snakemake==9.27.2' \
+    'snakemake-interface-common==1.23.0' \
     > /tmp/agent-worker-constraints.txt
 
 RUN /opt/conda/bin/python -m pip install --no-cache-dir \
     -c /tmp/agent-worker-constraints.txt \
-    "packaging>=26.1,<27" \
+    "packaging==25.0" \
     pydeseq2 \
     scrublet \
     harmonypy
@@ -600,7 +607,8 @@ RUN /opt/conda/bin/python -m pip install --no-cache-dir \
     -c /tmp/agent-worker-constraints.txt \
     pyjpegls imagecodecs
 
-RUN /opt/conda/bin/python -m pip check && \
+RUN snakemake --version && \
+    /opt/conda/bin/python -m pip check && \
     /opt/conda/bin/python -c "import numpy, pandas, scipy, cyvcf2, pysam, scanpy, umap, ml_dtypes, pydeseq2, scrublet, harmonypy, pingouin, imagecodecs; assert numpy.__version__ == '1.26.4'; print('NumPy and bioinformatics ABI checks OK')"
 
 
