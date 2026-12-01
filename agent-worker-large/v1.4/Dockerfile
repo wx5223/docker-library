@@ -140,7 +140,7 @@ RUN micromamba install -y -n base \
     # --------------------------------------------------------
     # General data / scientific Python
     # --------------------------------------------------------
-    numpy \
+    numpy=1.26.4 \
     scipy \
     pandas \
     polars \
@@ -196,7 +196,7 @@ RUN micromamba install -y -n base \
     # --------------------------------------------------------
     anndata \
     scanpy \
-    umap-learn \
+    "umap-learn<0.6" \
     leidenalg \
     loompy \
     \
@@ -317,18 +317,9 @@ RUN micromamba install -y -n base \
     # --------------------------------------------------------
     snakemake-minimal \
     nextflow \
+    boto3 \
     \
     && micromamba clean --all --yes
-
-
-# ============================================================
-# Extra Python packages
-# ============================================================
-
-RUN python -m pip install --no-cache-dir \
-    pydeseq2 \
-    scrublet \
-    harmonypy
 
 
 # ============================================================
@@ -411,6 +402,13 @@ RUN micromamba install -y -n base \
     --strict-channel-priority \
     \
     # --------------------------------------------------------
+    # Keep the compiled scientific stack on NumPy 1.x.
+    # --------------------------------------------------------
+    numpy=1.26.4 \
+    "umap-learn<0.6" \
+    "ml_dtypes<0.6" \
+    \
+    # --------------------------------------------------------
     # Classical machine learning
     # --------------------------------------------------------
     xgboost \
@@ -429,7 +427,7 @@ RUN micromamba install -y -n base \
     # --------------------------------------------------------
     lifelines \
     scikit-survival \
-    pingouin \
+    pingouin=0.5.5 \
     scikit-posthocs \
     pymc \
     arviz \
@@ -455,7 +453,7 @@ RUN micromamba install -y -n base \
     # Genomics Python utilities
     # --------------------------------------------------------
     pybigwig \
-    pyranges \
+    pyranges=0.1.4 \
     cooler \
     cooltools \
     gseapy \
@@ -487,6 +485,31 @@ RUN micromamba install -y -n base \
 
 
 # ============================================================
+# Pip dependencies: install only after all Conda transactions.
+# Keep NumPy stable across all pip install steps, including the
+# later document/OCR packages. Never uninstall the Conda NumPy.
+# ============================================================
+
+RUN printf '%s\n' \
+    'numpy==1.26.4' \
+    'pydeseq2==0.4.12' \
+    'umap-learn<0.6' \
+    'ml-dtypes<0.6' \
+    'pyranges==0.1.4' \
+    'pingouin==0.5.5' \
+    'pyjpegls==1.4.0' \
+    'imagecodecs==2024.6.1' \
+    'packaging>=26.1,<27' \
+    > /tmp/agent-worker-constraints.txt
+
+RUN /opt/conda/bin/python -m pip install --no-cache-dir \
+    -c /tmp/agent-worker-constraints.txt \
+    "packaging>=26.1,<27" \
+    pydeseq2 \
+    scrublet \
+    harmonypy
+
+# ============================================================
 # PyTorch CPU
 #
 # Explicit CPU wheels prevent accidentally pulling CUDA
@@ -494,6 +517,7 @@ RUN micromamba install -y -n base \
 # ============================================================
 
 RUN /opt/conda/bin/python -m pip install --no-cache-dir \
+    -c /tmp/agent-worker-constraints.txt \
     --index-url https://download.pytorch.org/whl/cpu \
     torch \
     torchvision \
@@ -505,6 +529,7 @@ RUN /opt/conda/bin/python -m pip install --no-cache-dir \
 # ============================================================
 
 RUN /opt/conda/bin/python -m pip install --no-cache-dir \
+    -c /tmp/agent-worker-constraints.txt \
     \
     # --------------------------------------------------------
     # PyTorch ecosystem
@@ -571,29 +596,12 @@ RUN /opt/conda/bin/python -m pip install --no-cache-dir \
 # Dependency sanity check
 # ============================================================
 
-RUN micromamba install -y -n base \
-    -c conda-forge \
-    --strict-channel-priority \
-    boto3
-
-RUN /opt/conda/bin/python -m pip uninstall -y numpy || true && \
-    micromamba install -y -n base \
-        -c conda-forge \
-        -c bioconda \
-        --strict-channel-priority \
-        --force-reinstall \
-        "numpy=1.26.4" \
-    && micromamba clean --all --yes
-
 RUN /opt/conda/bin/python -m pip install --no-cache-dir \
-    --force-reinstall \
-    --no-deps \
-    "pyjpegls==1.4.0" \
-    "imagecodecs==2024.6.1" \
-    "pingouin==0.5.5" \
-    "pydeseq2==0.4.12"
+    -c /tmp/agent-worker-constraints.txt \
+    pyjpegls imagecodecs
 
-RUN /opt/conda/bin/python -m pip check
+RUN /opt/conda/bin/python -m pip check && \
+    /opt/conda/bin/python -c "import numpy, pandas, scipy, cyvcf2, pysam, scanpy, umap, ml_dtypes, pydeseq2, scrublet, harmonypy, pingouin, imagecodecs; assert numpy.__version__ == '1.26.4'; print('NumPy and bioinformatics ABI checks OK')"
 
 
 # ============================================================
@@ -653,7 +661,7 @@ RUN /opt/conda/bin/python -m pip config set global.index-url https://pypi.tuna.t
         poppler-utils 
 
 # 科学计算栈基础 + OCR 工具
-RUN /opt/conda/bin/python -m pip install pypdf pdfplumber PyMuPDF pytesseract pdf2image
+RUN /opt/conda/bin/python -m pip install -c /tmp/agent-worker-constraints.txt pypdf pdfplumber PyMuPDF pytesseract pdf2image
 
 # HuggingFace 镜像
 ENV HF_ENDPOINT=https://hf-mirror.com
@@ -673,7 +681,9 @@ RUN apt-get update \
 RUN ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone
 
 RUN pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
-RUN pip install python-docx
+RUN /opt/conda/bin/python -m pip install -c /tmp/agent-worker-constraints.txt python-docx && \
+    /opt/conda/bin/python -m pip check && \
+    /opt/conda/bin/python -c "import numpy, cyvcf2; assert numpy.__version__ == '1.26.4'"
 
 # ============================================================
 # Default agent shell
