@@ -398,10 +398,19 @@ RUN apt-get update && \
 
 USER $MAMBA_USER
 
-RUN micromamba install -y -n base \
+ARG TARGETARCH
+# Preserve the ARM64 genomics stack that passed the initial smoke tests.
+# Explicit requests prevent libmamba from silently dropping these packages
+# while solving the second (ML/imaging) transaction.
+RUN arm_genomics_specs=""; \
+    if [ "$TARGETARCH" = "arm64" ]; then \
+        arm_genomics_specs="htslib=1.20 cyvcf2=0.31.0 freebayes=1.3.8 stringtie=2.2.3 tabixpp=1.1.2"; \
+    fi; \
+    micromamba install -y -n base \
     -c conda-forge \
     -c bioconda \
     --strict-channel-priority \
+    $arm_genomics_specs \
     \
     # --------------------------------------------------------
     # Keep the compiled scientific stack on NumPy 1.x.
@@ -487,6 +496,12 @@ RUN micromamba install -y -n base \
     python-graphviz \
     \
     && micromamba clean --all --yes
+
+# Fail immediately if the second Conda transaction removed core tools.
+RUN if [ "$TARGETARCH" = "arm64" ]; then \
+        /opt/conda/bin/python -c "import numpy, pandas, scipy, cyvcf2, pysam, scanpy; from pathlib import Path; assert numpy.__version__ == '1.26.4'; assert all(any(Path('/opt/conda/conda-meta').glob(p+'-*.json')) for p in ('cyvcf2','freebayes','stringtie','tabixpp','htslib')); print('ARM64 genomics packages retained')" && \
+        freebayes --version && stringtie --version && samtools --version && bcftools --version; \
+    fi
 
 
 # ============================================================
@@ -610,7 +625,6 @@ RUN /opt/conda/bin/python -m pip install --no-cache-dir \
 # ARM64 Conda python-zlib-ng 1.0.0 reported version 0.0.0 to pip.
 # Install the upstream CPython 3.11 ARM64 wheel, not the C library.
 # Keep the already-validated AMD64 dependency stack unchanged.
-ARG TARGETARCH
 RUN if [ "$TARGETARCH" = "arm64" ]; then \
         /opt/conda/bin/python -m pip install --no-cache-dir \
             --only-binary=:all: -c /tmp/agent-worker-constraints.txt "zlib-ng==1.0.0" && \
