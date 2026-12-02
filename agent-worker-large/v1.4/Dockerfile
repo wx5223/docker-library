@@ -404,7 +404,7 @@ ARG TARGETARCH
 # while solving the second (ML/imaging) transaction.
 RUN arm_genomics_specs=""; \
     if [ "$TARGETARCH" = "arm64" ]; then \
-        arm_genomics_specs="htslib=1.20 cyvcf2=0.31.0 freebayes=1.3.8 stringtie=2.2.3 tabixpp=1.1.2"; \
+        arm_genomics_specs="htslib=1.20 cyvcf2=0.31.0 freebayes=1.3.8 stringtie=2.2.3 tabixpp=1.1.2 pyarrow=21.0.0"; \
     fi; \
     micromamba install -y -n base \
     -c conda-forge \
@@ -524,6 +524,12 @@ RUN printf '%s\n' \
     'snakemake-interface-common==1.23.0' \
     > /tmp/agent-worker-constraints.txt
 
+# ARM64: retain the working Conda PyArrow 21 binary and compatible HF stack.
+# Datasets 5.1+ requires PyArrow >=24; Transformers 5.25 requires Hub >=2.4.
+RUN if [ "$TARGETARCH" = "arm64" ]; then \
+        printf '%s\n' 'pyarrow==21.0.0' 'datasets==5.0.0' 'transformers==5.24.1' 'huggingface-hub==1.31.0' >> /tmp/agent-worker-constraints.txt; \
+    fi
+
 RUN /opt/conda/bin/python -m pip install --no-cache-dir \
     -c /tmp/agent-worker-constraints.txt \
     "packaging==25.0" \
@@ -612,6 +618,11 @@ RUN /opt/conda/bin/python -m pip install --no-cache-dir \
     dill \
     cloudpickle \
     jsonlines
+
+# Verify Arrow and the Hugging Face dataset stack before other tests.
+RUN if [ "$TARGETARCH" = "arm64" ]; then \
+        /opt/conda/bin/python -c "import numpy, pyarrow as pa, pyarrow.parquet as pq, datasets, transformers, huggingface_hub, scanpy; assert numpy.__version__ == '1.26.4'; assert pa.__version__ == '21.0.0'; assert datasets.__version__ == '5.0.0'; table=pa.table({'value':[1,2,3]}); sink=pa.BufferOutputStream(); pq.write_table(table,sink); assert pq.read_table(pa.BufferReader(sink.getvalue())).equals(table); assert len(datasets.Dataset.from_dict({'value':[1,2,3]})) == 3; print('ARM64 Arrow/Parquet and Hugging Face dataset smoke tests OK')"; \
+    fi
 
 
 # ============================================================
