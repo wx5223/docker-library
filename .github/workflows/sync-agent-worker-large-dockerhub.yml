@@ -1,0 +1,83 @@
+name: Sync agent-worker-large v1.4 to Docker Hub
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/sync-agent-worker-large-dockerhub.yml'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Build agent-worker-large v1.4"]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: agent-worker-large-v1.4-dockerhub
+  cancel-in-progress: false
+
+env:
+  SOURCE: ghcr.io/wx5223/agent-worker-large
+  DESTINATION: docker.io/wx5223/agent-worker-large
+  AMD64_DIGEST: sha256:5728ee505b1de6a6835fc8436cdb0a0e66d2609edd3e22890480830bc2fd8a04
+
+jobs:
+  sync:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Install registry copy tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends skopeo
+      - name: Authenticate to registries
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOCKER_USERNAME" ] || [ -z "$DOCKER_PASSWORD" ]; then
+            echo "::error::Configure DOCKER_USERNAME and DOCKER_PASSWORD (Docker Hub token with write permission)."
+            exit 1
+          fi
+          printf '%s' "$GHCR_TOKEN" | skopeo login --username "${{ github.actor }}" --password-stdin ghcr.io
+          printf '%s' "$DOCKER_PASSWORD" | skopeo login --username "$DOCKER_USERNAME" --password-stdin docker.io
+      - name: Verify source and mirror both architectures without rebuilding
+        run: |
+          set -euo pipefail
+          skopeo inspect --raw "docker://$SOURCE:v1.4" > "$RUNNER_TEMP/source-manifest.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          index = json.loads((Path(os.environ['RUNNER_TEMP']) / 'source-manifest.json').read_text())
+          entries = index['manifests']
+          images = {(m['platform']['os'], m['platform']['architecture']): m['digest'] for m in entries}
+          assert len(entries) == 2 and set(images) == {('linux', 'amd64'), ('linux', 'arm64')}, images
+          assert images[('linux', 'amd64')] == os.environ['AMD64_DIGEST'], images
+          print('Verified source platforms:', images)
+          PY
+          digest="sha256:$(sha256sum "$RUNNER_TEMP/source-manifest.json" | cut -d' ' -f1)"
+          echo "Mirroring immutable GHCR index: $digest"
+          for tag in v1.4 latest; do
+            skopeo copy --all --preserve-digests --retry-times 3 "docker://$SOURCE@$digest" "docker://$DESTINATION:$tag"
+            skopeo inspect --raw "docker://$DESTINATION:$tag" > "$RUNNER_TEMP/dest-$tag.json"
+            actual="sha256:$(sha256sum "$RUNNER_TEMP/dest-$tag.json" | cut -d' ' -f1)"
+            test "$actual" = "$digest"
+            echo "Verified Docker Hub $tag matches GHCR index exactly: $actual"
+          done
+          {
+            echo '### Docker Hub mirror verified'
+            echo "- Source: `$SOURCE@$digest`"
+            echo "- Destinations: `$DESTINATION:v1.4`, `$DESTINATION:latest`"
+            echo '- Platforms: linux/amd64 and linux/arm64'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Logout
+        if: always()
+        run: |
+          skopeo logout ghcr.io || true
+          skopeo logout docker.io || true
